@@ -1,9 +1,37 @@
 # 词法分析器生成器
 
-负责人为 A（韩钰），提交范围为 `lexer/`。
+负责人为韩钰，提交范围为 `lexer/`。
 
-- `rules/` 维护 mini-C 正则规则、Token 名称与匹配优先级。
-- `src/` 实现 Thompson 构造、子集法、DFA 最小化和扫描。
-- `tests/` 保存输入片段、预期 Token 及非法字符的位置。
+## 当前进度
 
-与 B 核对关键字、标识符、运算符和结束标记的名称，向 C 提供带类别、原文及行列号的 Token。首次联调可用 `int x = 1;` 检查关键字、标识符、赋值号、数字和分号，再用非法字符检查错误定位。
+已编写 MiniC 词法规则和 Token 预期样例，定义了公共接口，并完成规则文件读取器。`generate_lexer` 和 `Scanner::scan` 已声明，等待自动机构造和扫描逻辑实现。
+
+| 文件 | 用途 |
+| --- | --- |
+| [rules/minic.lex](rules/minic.lex) | 26 条 MiniC 词法规则，包含关键字、标识符、整数、符号和空白。 |
+| [include/minic/lexer/token.hpp](include/minic/lexer/token.hpp) | 定义公开的 `minic::Token` 类型。 |
+| [include/minic/lexer/scanner.hpp](include/minic/lexer/scanner.hpp) | 声明生成扫描器和扫描源码的入口。 |
+| [src/rule_reader.hpp](src/rule_reader.hpp)、[src/rule_reader.cpp](src/rule_reader.cpp) | 按文件顺序把文本读为规则列表，保留正则原文和规则行号。对分隔符、空字段和无效处理方式提供中文报错。 |
+| [tests/decl.mc](tests/decl.mc)、[tests/decl.expected.json](tests/decl.expected.json) | 扫描器验收样例及手工填写的预期 Token。 |
+
+## 规则文件格式
+
+每行用两个实际的 Tab 分隔三个字段，依次为 Token 类别、处理方式和正则表达式。处理方式为 `emit` 或 `skip`，分别表示输出 Token 或仅消耗匹配文本。规则读取器兼容 CRLF，跳过空行并保留正则中的空格与反斜杠。
+
+扫描时计划按最长匹配选规则，等长时采用规则文件中靠前的规则。关键字规则排在 `IDENT` 前，因此 `int` 是关键字，`intx` 整体是一个标识符。正则中的 `\+`、`\*`、`\(` 和 `\)` 匹配对应的字面符号，`\t`、`\r` 和 `\n` 表示制表符、回车和换行。空白规则使用 `skip`，扫描时仍更新行列。
+
+## 跨模块接口
+
+- B 的文法终结符与 `Token.kind` 对齐。标识符用 `IDENT`，整数用 `NUMBER`，关键字和符号用源码原文，结束标记用 `EOF`。
+- C 使用 `kind` 查语法分析表，用 `lexeme` 读取原文，用 `line` 和 `column` 定位。行列从 1 开始，指向词素首字符。成功扫描后追加一个原文为空的 `EOF`，位置为读完整份源码后的光标。
+- D 负责读取规则和源码文件，先把规则文本交给 `generate_lexer(rules)`，再调用 `scanner.scan(source)`。接口契约见[约定 v1](../约定v1.md)。
+
+联调样例是 `int intx = 007;`，用于检查 `intx` 的最长匹配、整数原文的前导零，以及行列号。样例文件在分号后直接结束，因此预期 `EOF` 位于第 1 行第 16 列。
+
+## 规则读取验证
+
+已用 MSVC 验证规则读取器能读出 26 条规则，保留空白规则的正则原文，并对无效处理方式给出带正确行号的中文提示。
+
+## 后续开发
+
+先实现 Thompson NFA 的单字符片段与连接，用 `int` 验证字符边和 ε 边。随后完善正则解析，接入子集法、DFA 最小化和源码扫描，最后用预期 Token 样例验证整条词法分析链路。

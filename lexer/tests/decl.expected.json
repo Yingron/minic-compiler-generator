@@ -1,0 +1,8 @@
+[
+  {"kind": "int",    "lexeme": "int",  "line": 1, "column": 1},
+  {"kind": "IDENT",  "lexeme": "intx", "line": 1, "column": 5},
+  {"kind": "=",      "lexeme": "=",    "line": 1, "column": 10},
+  {"kind": "NUMBER", "lexeme": "007",  "line": 1, "column": 12},
+  {"kind": ";",      "lexeme": ";",    "line": 1, "column": 15},
+  {"kind": "EOF",    "lexeme": "",     "line": 1, "column": 16}
+]
