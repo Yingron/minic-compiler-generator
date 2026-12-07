@@ -1,0 +1,26 @@
+int	emit	int
+if	emit	if
+else	emit	else
+while	emit	while
+read	emit	read
+write	emit	write
+IDENT	emit	[a-zA-Z_][a-zA-Z0-9_]*
+NUMBER	emit	[0-9]+
++	emit	\+
+-	emit	-
+*	emit	\*
+/	emit	/
+==	emit	==
+!=	emit	!=
+<=	emit	<=
+>=	emit	>=
+<	emit	<
+>	emit	>
+=	emit	=
+;	emit	;
+,	emit	,
+(	emit	\(
+)	emit	\)
+{	emit	{
+}	emit	}
+WS	skip	[ \t\r\n]+
