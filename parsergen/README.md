@@ -2,8 +2,54 @@
 
 负责人为 B（星虹熠），提交范围为 `parsergen/`。
 
-- `grammar/` 维护 mini-C 文法及产生式编号。
-- `src/` 实现 FIRST/FOLLOW、LR(0) 项目集族、ACTION/GOTO 表生成及冲突处理。
-- `tests/` 保存小文法、预期表项以及悬空 `else` 冲突用例。
+## 文法文件
 
-向 C 交付开始状态、产生式清单和分析表，并说明移进、归约、接受与缺失表项的表示。先用小文法验证表项，再用嵌套条件语句检查 `else` 匹配最近的未配对 `if`。
+[minic.grammar](grammar/minic.grammar) 对应任务书附录的 1–37 号产生式。生成器保留这些编号，因为 C 按编号选择 AST 归约动作。0 号留给自动添加的增广产生式。
+
+文法用 UTF-8 文本表示。`%start` 后写开始符，每条产生式各占一行，编号、左部、`->` 和右部符号用空白分隔。空行和以 `#` 开头的整行注释会跳过。下面是一个独立的小文法。
+
+```text
+%start S
+1 S -> Prefix IDENT
+2 Prefix -> %empty
+```
+
+所有出现在左部的符号都是非终结符，右部的其他符号都是终结符。mini-C 的终结符和 A 的 `Token.kind` 一致，例如 `IDENT`、`NUMBER`、`int` 和 `<=`。`%empty` 读入后是长度为零的右部。`EOF` 保留为输入结束符，由生成器用于查表。
+
+## 分析表如何生成
+
+生成器反复合并集合直到 FIRST 和 FOLLOW 稳定。FIRST 单独记录符号能否推出空串。计算 FOLLOW 时，先加入右侧后缀的 FIRST，该后缀可空时再传入左部的 FOLLOW。随后对增广开始项目取闭包，按符号扩展并合并相同的 LR(0) 项目集。
+
+终结符上的转移写入 ACTION 的移进项，非终结符上的转移写入 GOTO。项目走到产生式末尾时，在左部的 FOLLOW 列写入归约项。增广产生式完成后在 `EOF` 列接受。
+
+以本页小文法为例，开始状态含有完成项目 `Prefix → ·`。因为 `FOLLOW(Prefix) = {IDENT}`，`action(start_state(), "IDENT")` 返回 `Reduce{2}`。C 按空右部弹零项，再查 `go_to(start_state(), "Prefix")`。到达的状态含 `S → Prefix · IDENT`，接下来才能移进 `IDENT`。
+
+若同一表项同时要求按 `if` 短规则归约，以及沿对应长规则移进 `else`，生成器选择移进。mini-C 中这两条分别是 16 和 17 号。这样内层 `if` 会先取得 `else`。[公共接口](include/minic/parsergen/parse_table.hpp) 的 `resolved_conflicts()` 保留状态、向前看符号、移进目标和双方的产生式编号。其他冲突导致生成失败，错误会列出状态、符号和候选动作。
+
+## 与 C、D 的接口
+
+`minic_parsergen` 库导出 `"minic/parsergen/parse_table.hpp"`。D 把文法文本传给 `minic::generate_table(grammar)`，再把返回的 `ParseTable` 交给 C。表拥有产生式及符号文本，D 可以释放传入的字符串。
+
+| C 的操作 | 读取方式 |
+| --- | --- |
+| 开始分析 | 用 `table.start_state()` 初始化状态栈。 |
+| 查 ACTION | `table.action(state, token.kind)` 返回 `std::optional<Action>`。空值表示该 Token 在当前状态不合法。 |
+| 移进 | 从 `Shift::target_state` 取状态，压栈并消耗当前 Token。 |
+| 归约 | 从 `Reduce::production_id` 取编号，再用 `table.production(id)` 读左右部并选 AST 动作。弹出右部对应项后，用新栈顶和左部查 `go_to(state, lhs)`。此时保留当前 Token。 |
+| 接受 | `Accept` 表示到达文法规定的输入末尾。 |
+
+合法归约后缺少 GOTO 表项，按分析表或接口不一致处理。向查询传入不存在的状态或产生式编号会抛出 `std::out_of_range`。B 按文法格式读取输入，读入错误会给出行号或缺失的声明。
+
+首次联调用 `int x = 10 - 3; write(x);`。C 可以先使用手写 Token，核对减法、带初值声明和输出依次出现 30、13、20 号归约，最后在 `EOF` 上接受。随后用嵌套 `if` 检查 AST 中的 `else` 归属。
+
+## 独立构建与验收
+
+使用支持 C++17 的编译器，从仓库根目录执行以下命令。也可以由根构建通过 `add_subdirectory(parsergen)` 接入同一个库目标。
+
+```sh
+cmake -S parsergen -B ../minic-parsergen-build
+cmake --build ../minic-parsergen-build --config Debug
+ctest --test-dir ../minic-parsergen-build -C Debug --output-on-failure
+```
+
+测试使用公共查表接口，覆盖换文法后重新生成、空产生式与 FOLLOW 传播、运算符优先级、无效输入、冲突诊断和悬空 `else`。添加 `-V` 可查看嵌套 `if` 用例中记录的冲突状态及其移进目标。
