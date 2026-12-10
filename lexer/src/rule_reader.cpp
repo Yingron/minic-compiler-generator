@@ -4,6 +4,11 @@
 namespace minic {
 
 std::vector<Rule> read_rules(std::string_view text) {
+    constexpr std::string_view utf8_bom = "\xEF\xBB\xBF";
+    if (text.substr(0, utf8_bom.size()) == utf8_bom) {
+        text.remove_prefix(utf8_bom.size());
+    }
+
     std::vector<Rule> rules;
     std::istringstream input{std::string{text}};
     std::string line;
