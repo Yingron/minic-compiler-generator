@@ -16,15 +16,34 @@ using parsergen::Grammar;
 using parsergen::end_of_input;
 using Symbols = std::set<std::string>;
 
+struct Item {
+    ProductionId production_id;
+    std::size_t dot;
+
+    bool operator<(const Item& other) const {
+        return std::tie(production_id, dot) < std::tie(other.production_id, other.dot);
+    }
+};
+
+using ItemSet = std::set<Item>;
+
 struct FirstSet {
     Symbols terminals;
     bool nullable = false;
 };
 
-using FirstSets = std::map<std::string, FirstSet>;
-using FollowSets = std::map<std::string, Symbols>;
+struct FollowSet {
+    Symbols terminals;
+    // For X -> ... Y . suffix, record this item if FIRST(suffix) contains else.
+    // Propagation through nullable suffixes preserves the original item.
+    ItemSet else_sources;
+};
 
-bool add_symbols(Symbols& destination, const Symbols& source) {
+using FirstSets = std::map<std::string, FirstSet>;
+using FollowSets = std::map<std::string, FollowSet>;
+
+template <typename T>
+bool add_all(std::set<T>& destination, const std::set<T>& source) {
     const auto before = destination.size();
     destination.insert(source.begin(), source.end());
     return destination.size() != before;
@@ -39,7 +58,7 @@ FirstSet first_of_suffix(const std::vector<std::string>& rhs, std::size_t begin,
             result.terminals.insert(rhs[i]);
             return result;
         }
-        add_symbols(result.terminals, symbol_first->second.terminals);
+        add_all(result.terminals, symbol_first->second.terminals);
         if (!symbol_first->second.nullable) {
             return result;
         }
@@ -61,7 +80,7 @@ FirstSets compute_first(const Grammar& grammar) {
             const auto& production = entry.second;
             const auto rhs_first = first_of_suffix(production.rhs, 0, first);
             auto& lhs_first = first.at(production.lhs);
-            changed |= add_symbols(lhs_first.terminals, rhs_first.terminals);
+            changed |= add_all(lhs_first.terminals, rhs_first.terminals);
             if (rhs_first.nullable && !lhs_first.nullable) {
                 lhs_first.nullable = true;
                 changed = true;
@@ -74,9 +93,9 @@ FirstSets compute_first(const Grammar& grammar) {
 FollowSets compute_follow(const Grammar& grammar, const FirstSets& first) {
     FollowSets follow;
     for (const auto& entry : grammar.by_lhs) {
-        follow.emplace(entry.first, Symbols{});
+        follow.emplace(entry.first, FollowSet{});
     }
-    follow.at(grammar.productions.at(0).lhs).emplace(end_of_input);
+    follow.at(grammar.productions.at(0).lhs).terminals.emplace(end_of_input);
 
     bool changed;
     do {
@@ -88,10 +107,17 @@ FollowSets compute_follow(const Grammar& grammar, const FirstSets& first) {
                 if (symbol_follow == follow.end()) {
                     continue;
                 }
+                auto& target = symbol_follow->second;
                 const auto suffix_first = first_of_suffix(production.rhs, i + 1, first);
-                changed |= add_symbols(symbol_follow->second, suffix_first.terminals);
+                changed |= add_all(target.terminals, suffix_first.terminals);
+                if (suffix_first.terminals.count("else") != 0) {
+                    changed |= target.else_sources.insert({production.id, i + 1}).second;
+                }
                 if (suffix_first.nullable && symbol_follow->first != production.lhs) {
-                    changed |= add_symbols(symbol_follow->second, follow.at(production.lhs));
+                    const auto& parent = follow.at(production.lhs);
+                    changed |= add_all(target.terminals, parent.terminals);
+                    // A new source can arrive after the terminal set has stabilized.
+                    changed |= add_all(target.else_sources, parent.else_sources);
                 }
             }
         }
@@ -99,16 +125,6 @@ FollowSets compute_follow(const Grammar& grammar, const FirstSets& first) {
     return follow;
 }
 
-struct Item {
-    ProductionId production_id;
-    std::size_t dot;
-
-    bool operator<(const Item& other) const {
-        return std::tie(production_id, dot) < std::tie(other.production_id, other.dot);
-    }
-};
-
-using ItemSet = std::set<Item>;
 using Transitions = std::map<std::string, StateId>;
 
 struct Automaton {
@@ -165,58 +181,46 @@ Automaton build_lr0(const Grammar& grammar) {
     return automaton;
 }
 
-// Can the branch end in an unclosed inner if? Follow the same nullable suffixes
-// that let FOLLOW(body) propagate to the nested conditional.
-bool can_end_with(const Grammar& grammar, const FirstSets& first, const std::string& body,
-                  const std::string& target) {
-    Symbols seen{body};
-    std::vector<std::string> pending{body};
-    for (std::size_t i = 0; i < pending.size(); ++i) {
-        if (pending[i] == target) {
-            return true;
-        }
-        for (const auto id : grammar.by_lhs.at(pending[i])) {
-            const auto& rhs = grammar.productions.at(id).rhs;
-            for (auto it = rhs.rbegin(); it != rhs.rend(); ++it) {
-                const auto symbol = first.find(*it);
-                if (symbol == first.end()) {
-                    break;  // A terminal such as '}' closes the branch.
-                }
-                if (seen.insert(*it).second) {
-                    pending.push_back(*it);
-                }
-                if (!symbol->second.nullable) {
-                    break;
-                }
-            }
-        }
-    }
-    return false;
-}
-
-std::optional<ProductionId> matching_else_rule(const Grammar& grammar, const FirstSets& first,
+std::optional<ProductionId> matching_else_rule(const Grammar& grammar, const FollowSets& follow,
                                                const ItemSet& items, ProductionId reduce_id) {
     const auto& shorter = grammar.productions.at(reduce_id);
     if (shorter.rhs.empty() || shorter.rhs.front() != "if" ||
-        grammar.by_lhs.count("if") != 0 || grammar.by_lhs.count(shorter.rhs.back()) == 0 ||
-        !can_end_with(grammar, first, shorter.rhs.back(), shorter.lhs)) {
+        grammar.by_lhs.count("if") != 0 || grammar.by_lhs.count(shorter.rhs.back()) == 0) {
         return std::nullopt;
     }
 
-    // Find the longer form of this very rule, with the dot immediately before else.
-    for (const Item& item : items) {
-        const auto& longer = grammar.productions.at(item.production_id);
-        if (longer.lhs == shorter.lhs && item.dot == shorter.rhs.size() &&
-            longer.rhs.size() == item.dot + 2 && longer.rhs[item.dot] == "else" &&
-            longer.rhs.back() == shorter.rhs.back() &&
-            std::equal(shorter.rhs.begin(), shorter.rhs.end(), longer.rhs.begin())) {
-            return longer.id;
-        }
+    // Even with nested conditionals, another rule may require reducing on
+    // 'else'. Only shift if the matching long rule is the sole source.
+    const auto& sources = follow.at(shorter.lhs).else_sources;
+    if (sources.size() != 1) {
+        return std::nullopt;
+    }
+    const auto& item = *sources.begin();
+    const auto& longer = grammar.productions.at(item.production_id);
+    if (items.count(item) != 0 && longer.lhs == shorter.lhs && item.dot == shorter.rhs.size() &&
+        longer.rhs.size() == item.dot + 2 && longer.rhs[item.dot] == "else" &&
+        longer.rhs.back() == shorter.rhs.back() &&
+        std::equal(shorter.rhs.begin(), shorter.rhs.end(), longer.rhs.begin())) {
+        return longer.id;
     }
     return std::nullopt;
 }
 
-Action resolve_action(const Grammar& grammar, const FirstSets& first, const ItemSet& items,
+void describe_else_sources(std::ostream& message, const std::string& lhs, const ItemSet& sources) {
+    if (sources.size() < 2) {
+        return;
+    }
+    message << " FOLLOW(" << lhs << ") receives 'else' from ";
+    const char* separator = "";
+    for (const auto& source : sources) {
+        message << separator << "production " << source.production_id
+                << " (after symbol " << source.dot << ')';
+        separator = ", ";
+    }
+    message << ';';
+}
+
+Action resolve_action(const Grammar& grammar, const FollowSets& follow, const ItemSet& items,
                       StateId state, const std::string& lookahead,
                       const std::vector<Action>& choices,
                       std::vector<ResolvedConflict>& resolved_conflicts) {
@@ -228,7 +232,7 @@ Action resolve_action(const Grammar& grammar, const FirstSets& first, const Item
         const auto* shift = std::get_if<Shift>(&choices[shift_first ? 0 : 1]);
         const auto* reduce = std::get_if<Reduce>(&choices[shift_first ? 1 : 0]);
         if (shift && reduce) {
-            const auto else_rule = matching_else_rule(grammar, first, items, reduce->production_id);
+            const auto else_rule = matching_else_rule(grammar, follow, items, reduce->production_id);
             if (else_rule) {
                 resolved_conflicts.push_back(
                     {state, lookahead, shift->target_state, *else_rule, reduce->production_id});
@@ -244,6 +248,10 @@ Action resolve_action(const Grammar& grammar, const FirstSets& first, const Item
             message << " shift to state " << shift->target_state << ';';
         } else if (const auto* reduce = std::get_if<Reduce>(&choice)) {
             message << " reduce by production " << reduce->production_id << ';';
+            if (lookahead == "else") {
+                const auto& lhs = grammar.productions.at(reduce->production_id).lhs;
+                describe_else_sources(message, lhs, follow.at(lhs).else_sources);
+            }
         } else {
             message << " accept;";
         }
@@ -309,14 +317,14 @@ ParseTable generate_table(std::string_view text) {
             if (production.id == 0) {
                 candidates[std::string(end_of_input)].push_back(Accept{});
             } else {
-                for (const auto& terminal : follow.at(production.lhs)) {
+                for (const auto& terminal : follow.at(production.lhs).terminals) {
                     candidates[terminal].push_back(Reduce{production.id});
                 }
             }
         }
         // Resolve each entry only once, after collecting all possible actions.
         for (const auto& [terminal, choices] : candidates) {
-            row.actions.emplace(terminal, resolve_action(grammar, first, automaton.states[state],
+            row.actions.emplace(terminal, resolve_action(grammar, follow, automaton.states[state],
                                                          state, terminal, choices,
                                                          table.resolved_conflicts_));
         }
