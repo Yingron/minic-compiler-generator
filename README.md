@@ -2,7 +2,29 @@
 
 本仓库用于编译原理期末项目。给定词法规则和上下文无关文法，项目分别生成词法分析器和 SLR 分析表。分析 mini-C 源程序时，词法分析器输出 Token 序列，语法分析驱动程序根据分析表构造抽象语法树（AST），最后由中间代码模块遍历 AST 生成三地址代码。
 
-当前为项目启动阶段。四个模块的实现、测试和运行命令由各负责人在开发过程中补充。
+## 统一构建与测试
+
+项目要求 CMake 3.16 或更高版本及支持 C++17 的编译器。以下命令已在 Windows、CMake 4.3.2 和 Visual Studio 2022 下验证。安装“使用 C++ 的桌面开发”组件后，在仓库根目录打开 PowerShell 并执行以下命令。
+
+```powershell
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+cmake --build build --config Debug
+cmake -E chdir build ctest -C Debug --output-on-failure
+```
+
+构建 Release 时将后两行的 `Debug` 同时改为 `Release`。只构建库和程序时，在配置命令末尾加 `-DBUILD_TESTING=OFF`。使用单配置生成器时，配置命令改为 `cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug`。
+
+在 Windows 中文路径下，如果 Ninja 和 MSVC 在编译器自检时报告 D8050 或临时文件链接错误，请换用上面的 Visual Studio 生成器，并指定新的构建目录。
+
+| 目标 | 当前构建内容 | 后续接入 |
+| --- | --- | --- |
+| `minic_lexer` | 词法规则读取器及其测试，扫描入口仍只有声明 | 在 [lexer/CMakeLists.txt](lexer/CMakeLists.txt) 的库目标中追加自动机和扫描源码。 |
+| `minic_parsergen` | SLR 分析表生成器及其测试 | 由 [parsergen/CMakeLists.txt](parsergen/CMakeLists.txt) 维护。 |
+| `minic_parser` | 暂无源码，配置时跳过 | 在 [parser/CMakeLists.txt](parser/CMakeLists.txt) 的 `parser_sources` 中登记实现文件，自动链接前两个库。 |
+| `minic` | 暂无命令行入口，配置时跳过 | 在 [integration/CMakeLists.txt](integration/CMakeLists.txt) 的 `minic_sources` 中登记含 `main` 的入口和 IR 源码，自动链接三个库。 |
+
+模块源码路径相对于各自的目录。新增实现后重新配置即可，根目录无需重复登记。
+词法分析和语法分析部分也可独立构建。把上述命令中的 `-S .` 换成 `-S lexer` 或 `-S parsergen`，并将三条命令的构建目录统一换成 `build-lexer-only` 或 `build-parsergen-only`。
 
 ## 成员分工与提交范围
 

@@ -1,0 +1,26 @@
+cmake_minimum_required(VERSION 3.16)
+
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(minic_lexer LANGUAGES CXX)
+    include(CTest)
+    if(MSVC)
+        add_compile_options(/utf-8)
+    endif()
+endif()
+
+add_library(minic_lexer STATIC
+    src/rule_reader.cpp
+)
+target_include_directories(minic_lexer PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_compile_features(minic_lexer PUBLIC cxx_std_17)
+
+if(BUILD_TESTING)
+    add_executable(minic_lexer_tests tests/rule_reader_tests.cpp)
+    target_include_directories(minic_lexer_tests PRIVATE src)
+    target_link_libraries(minic_lexer_tests PRIVATE minic_lexer)
+    add_test(NAME minic_lexer COMMAND minic_lexer_tests)
+    set_tests_properties(minic_lexer PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/rules"
+        TIMEOUT 15
+    )
+endif()
