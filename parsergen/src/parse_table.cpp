@@ -165,11 +165,41 @@ Automaton build_lr0(const Grammar& grammar) {
     return automaton;
 }
 
-std::optional<ProductionId> matching_else_rule(const Grammar& grammar, const ItemSet& items,
-                                               ProductionId reduce_id) {
+// Can the branch end in an unclosed inner if? Follow the same nullable suffixes
+// that let FOLLOW(body) propagate to the nested conditional.
+bool can_end_with(const Grammar& grammar, const FirstSets& first, const std::string& body,
+                  const std::string& target) {
+    Symbols seen{body};
+    std::vector<std::string> pending{body};
+    for (std::size_t i = 0; i < pending.size(); ++i) {
+        if (pending[i] == target) {
+            return true;
+        }
+        for (const auto id : grammar.by_lhs.at(pending[i])) {
+            const auto& rhs = grammar.productions.at(id).rhs;
+            for (auto it = rhs.rbegin(); it != rhs.rend(); ++it) {
+                const auto symbol = first.find(*it);
+                if (symbol == first.end()) {
+                    break;  // A terminal such as '}' closes the branch.
+                }
+                if (seen.insert(*it).second) {
+                    pending.push_back(*it);
+                }
+                if (!symbol->second.nullable) {
+                    break;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+std::optional<ProductionId> matching_else_rule(const Grammar& grammar, const FirstSets& first,
+                                               const ItemSet& items, ProductionId reduce_id) {
     const auto& shorter = grammar.productions.at(reduce_id);
     if (shorter.rhs.empty() || shorter.rhs.front() != "if" ||
-        grammar.by_lhs.count(shorter.rhs.back()) == 0) {
+        grammar.by_lhs.count("if") != 0 || grammar.by_lhs.count(shorter.rhs.back()) == 0 ||
+        !can_end_with(grammar, first, shorter.rhs.back(), shorter.lhs)) {
         return std::nullopt;
     }
 
@@ -186,8 +216,9 @@ std::optional<ProductionId> matching_else_rule(const Grammar& grammar, const Ite
     return std::nullopt;
 }
 
-Action resolve_action(const Grammar& grammar, const ItemSet& items, StateId state,
-                      const std::string& lookahead, const std::vector<Action>& choices,
+Action resolve_action(const Grammar& grammar, const FirstSets& first, const ItemSet& items,
+                      StateId state, const std::string& lookahead,
+                      const std::vector<Action>& choices,
                       std::vector<ResolvedConflict>& resolved_conflicts) {
     if (choices.size() == 1) {
         return choices.front();
@@ -197,7 +228,7 @@ Action resolve_action(const Grammar& grammar, const ItemSet& items, StateId stat
         const auto* shift = std::get_if<Shift>(&choices[shift_first ? 0 : 1]);
         const auto* reduce = std::get_if<Reduce>(&choices[shift_first ? 1 : 0]);
         if (shift && reduce) {
-            const auto else_rule = matching_else_rule(grammar, items, reduce->production_id);
+            const auto else_rule = matching_else_rule(grammar, first, items, reduce->production_id);
             if (else_rule) {
                 resolved_conflicts.push_back(
                     {state, lookahead, shift->target_state, *else_rule, reduce->production_id});
@@ -285,8 +316,8 @@ ParseTable generate_table(std::string_view text) {
         }
         // Resolve each entry only once, after collecting all possible actions.
         for (const auto& [terminal, choices] : candidates) {
-            row.actions.emplace(terminal, resolve_action(grammar, automaton.states[state], state,
-                                                         terminal, choices,
+            row.actions.emplace(terminal, resolve_action(grammar, first, automaton.states[state],
+                                                         state, terminal, choices,
                                                          table.resolved_conflicts_));
         }
     }

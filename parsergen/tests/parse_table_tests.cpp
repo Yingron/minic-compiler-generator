@@ -135,6 +135,37 @@ void test_diagnostics() {
                             {"SLR conflict in state", "'else'", "shift", "production 2"});
 }
 
+void test_else_conflict_boundary() {
+    // In "if x else end", only S can own the else. Shifting it into T loses this input.
+    const std::string outer_else =
+        "%start S\n"
+        "1 S -> T else end\n"
+        "2 T -> if A\n"
+        "3 T -> if A else A\n"
+        "4 A -> x\n";
+    expect_generation_error(outer_else, {"SLR conflict in state", "'else'", "shift", "production 2"});
+
+    // Braces close an inner T before the outer else can be reached.
+    expect_generation_error(outer_else + "5 A -> { T }\n6 A -> wrap A\n",
+                            {"SLR conflict in state", "'else'", "shift", "production 2"});
+
+    // The name of a nonterminal does not make it the keyword 'if'.
+    expect_generation_error("%start S\n1 S -> if S\n2 S -> if S else S\n3 S -> x\n4 if -> p\n",
+                            {"SLR conflict in state", "'else'", "shift", "production 1"});
+
+    // A nullable suffix leaves the inner T exposed to the outer else.
+    const auto table = generate_table(
+        "%start T\n"
+        "2 T -> if A\n"
+        "3 T -> if A else A\n"
+        "4 A -> x\n"
+        "5 A -> wrap T Tail\n"
+        "6 Tail -> %empty\n");
+    const auto nested = trace_table(table, {"if", "wrap", "if", "x", "else", "x", "EOF"});
+    require(nested.accepted && nested.reductions == std::vector<ProductionId>{4, 4, 3, 6, 5, 2},
+            "else should attach to the inner if through a nullable suffix");
+}
+
 ParseTable read_minic_table() {
     std::ifstream file("minic.grammar", std::ios::binary);
     require(file.is_open(), "could not open minic.grammar");
@@ -213,6 +244,7 @@ int main() {
         test_regeneration();
         test_follow_through_nullable_suffix();
         test_diagnostics();
+        test_else_conflict_boundary();
         test_minic();
         test_dangling_else();
         std::cout << "All parser table checks passed.\n";

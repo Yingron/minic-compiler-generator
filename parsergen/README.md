@@ -24,7 +24,9 @@
 
 以本页小文法为例，开始状态含有完成项目 `Prefix → ·`。因为 `FOLLOW(Prefix) = {IDENT}`，`action(start_state(), "IDENT")` 返回 `Reduce{2}`。C 按空右部弹零项，再查 `go_to(start_state(), "Prefix")`。到达的状态含 `S → Prefix · IDENT`，接下来才能移进 `IDENT`。
 
-若同一表项同时要求按 `if` 短规则归约，以及沿对应长规则移进 `else`，生成器选择移进。mini-C 中这两条分别是 16 和 17 号。这样内层 `if` 会先取得 `else`。[公共接口](include/minic/parsergen/parse_table.hpp) 的 `resolved_conflicts()` 保留状态、向前看符号、移进目标和双方的产生式编号。其他冲突导致生成失败，错误会列出状态、符号和候选动作。
+当同一表项既可按 `if` 短规则归约，又可沿对应长规则移进 `else` 时，生成器还会检查分支末尾能否嵌套同类 `if`。检查从产生式右端向左进行，可以越过能推出空串的符号，遇到 `}` 等终结符就停止。mini-C 中有 `Statement → IfStmt`，所以 16、17 号规则发生冲突时选择移进，让 `else` 匹配最近的 `if`。
+
+若分支只能推出 `x` 或带花括号的 `{ IfStmt }`，外层的 `else` 就无法匹配分支里的 `if`。这类冲突和其他未定义冲突都会使建表失败，错误列出状态、符号和候选动作。[公共接口](include/minic/parsergen/parse_table.hpp) 的 `resolved_conflicts()` 保留已处理冲突的状态、向前看符号、移进目标和双方的产生式编号。
 
 ## 与 C、D 的接口
 
