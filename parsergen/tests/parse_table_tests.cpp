@@ -145,6 +145,13 @@ void test_else_conflict_boundary() {
         "4 A -> x\n";
     expect_generation_error(outer_else, {"SLR conflict in state", "'else'", "shift", "production 2"});
 
+    // Issue #9: "if x else end" needs a reduction, "if x else x else end" needs a shift.
+    // Both choices see the same prefix and lookahead, even though A can now nest T.
+    expect_generation_error(outer_else + "5 A -> T\n",
+                            {"SLR conflict in state", "'else'", "shift", "reduce by production 2",
+                             "FOLLOW(T)", "production 1 (after symbol 1)",
+                             "production 3 (after symbol 2)"});
+
     // Braces close an inner T before the outer else can be reached.
     expect_generation_error(outer_else + "5 A -> { T }\n6 A -> wrap A\n",
                             {"SLR conflict in state", "'else'", "shift", "production 2"});
@@ -164,6 +171,41 @@ void test_else_conflict_boundary() {
     const auto nested = trace_table(table, {"if", "wrap", "if", "x", "else", "x", "EOF"});
     require(nested.accepted && nested.reductions == std::vector<ProductionId>{4, 4, 3, 6, 5, 2},
             "else should attach to the inner if through a nullable suffix");
+}
+
+void test_else_follow_sources() {
+    // FIRST(Suffix) supplies another else. With this rule order the new source
+    // reaches A after the terminals stabilize, then passes through the nullable Tail to T.
+    expect_generation_error(
+        "%start S\n"
+        "1 S -> Outer Suffix\n"
+        "2 T -> if A\n"
+        "3 T -> if A else A\n"
+        "4 A -> x\n"
+        "5 A -> T Tail\n"
+        "6 Wrap -> A\n"
+        "7 Outer -> Wrap\n"
+        "8 Tail -> %empty\n"
+        "9 Suffix -> else end\n",
+        {"SLR conflict in state", "'else'", "shift", "reduce by production 2",
+         "FOLLOW(T)", "production 1", "production 3"});
+
+    // An else in FOLLOW(Other) must not prevent nearest-if binding in T.
+    const auto table = generate_table(
+        "%start S\n"
+        "1 S -> T\n"
+        "2 T -> if A\n"
+        "3 T -> if A else A\n"
+        "4 A -> x\n"
+        "5 A -> T\n"
+        "6 S -> Other else end\n"
+        "7 Other -> y\n");
+    require(trace_table(table, {"y", "else", "end", "EOF"}).accepted,
+            "unrelated use of else should remain valid");
+    const auto nested = trace_table(table, {"if", "if", "if", "x", "else", "x", "else", "x", "EOF"});
+    const std::vector<ProductionId> expected{4, 4, 3, 5, 4, 3, 5, 2, 1};
+    require(nested.accepted && nested.reductions == expected,
+            "both else tokens should attach to the nearest available if");
 }
 
 ParseTable read_minic_table() {
@@ -245,6 +287,7 @@ int main() {
         test_follow_through_nullable_suffix();
         test_diagnostics();
         test_else_conflict_boundary();
+        test_else_follow_sources();
         test_minic();
         test_dangling_else();
         std::cout << "All parser table checks passed.\n";
