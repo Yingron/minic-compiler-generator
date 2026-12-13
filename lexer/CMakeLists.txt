@@ -10,6 +10,7 @@ endif()
 
 add_library(minic_lexer STATIC
     src/rule_reader.cpp
+    src/nfa.cpp
 )
 target_include_directories(minic_lexer PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(minic_lexer PUBLIC cxx_std_17)
