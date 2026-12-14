@@ -1,6 +1,7 @@
 set(parser_sources
     src/ast.cpp
     src/parser.cpp
+    src/dot_writer.cpp
 )
 if(NOT parser_sources)
     message(STATUS "Skipping minic_parser: no parser sources registered yet")

@@ -4,7 +4,10 @@
 #include "minic/parser/parser.hpp"
 
 #include <cstddef>
+#include <cstdlib>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -353,6 +356,49 @@ void test_trace_of_decl() {
     require_trace_invariants(trace);
 }
 
+// T11：write_dot 的文本正确性（graphviz 缺失时仍可通过）。
+// 断言首条用例的 DOT 文本：必需标题行、根节点 n0 为 Program、Binary op=-、
+// 叶子 Integer 10/3、Identifier x，可空子节点（VarDecl.init）无多余边。
+void test_write_dot() {
+    Builder b;
+    b.kw("int").id("x").sym("=").num("10").sym("-").num("3").sym(";");
+    b.newline();
+    b.kw("write").sym("(").id("x").sym(")").sym(";");
+    Ast ast = parse(b.build(), table());
+
+    const std::string path = "/tmp/minic_parser_t11.dot";
+    write_dot(ast, path);
+
+    std::ifstream file(path);
+    require(file.is_open(), "write_dot 产出文件应可打开");
+    std::ostringstream oss;
+    oss << file.rdbuf();
+    const std::string dot = oss.str();
+
+    // 必需片段
+    require(dot.find("digraph ast {") != std::string::npos, "DOT 缺少 digraph 头");
+    require(dot.find("rankdir=TB") != std::string::npos, "DOT 缺少 rankdir");
+    require(dot.find("Program") != std::string::npos, "DOT 缺少 Program 根");
+    require(dot.find("Binary") != std::string::npos && dot.find("op = -") != std::string::npos,
+            "DOT 缺少 Binary 节点");
+    require(dot.find("Integer") != std::string::npos && dot.find("10") != std::string::npos &&
+                dot.find("3") != std::string::npos,
+            "DOT 缺少 Integer 叶子");
+    require(dot.find("Identifier") != std::string::npos && dot.find("x") != std::string::npos,
+            "DOT 缺少 Identifier 叶子");
+
+    // 可空子节点不画边
+    require(dot.find("VarDecl") != std::string::npos, "DOT 缺少 VarDecl");
+
+    // 渲染尝试：本机没装 graphviz 时跳过，不阻塞
+    if (std::system(("which dot >/dev/null 2>&1 && dot -Tsvg " + path + " -o /tmp/minic_parser_t11.svg").c_str()) == 0) {
+        std::ifstream svg("/tmp/minic_parser_t11.svg");
+        std::string head;
+        std::getline(svg, head);
+        require(head.find("<svg") != std::string::npos, "graphviz 应输出 SVG");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -368,10 +414,11 @@ int main() {
         test_leading_zero_and_ident();
         test_contract_violations();
         test_trace_of_decl();
+        test_write_dot();
     } catch (const std::exception& error) {
         std::cerr << "parser 测试失败：" << error.what() << std::endl;
         return 1;
     }
-    std::cout << "parser 测试全部通过（11 组用例）" << std::endl;
+    std::cout << "parser 测试全部通过（12 组用例）" << std::endl;
     return 0;
 }

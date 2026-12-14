@@ -13,6 +13,7 @@
 //   * 分析轨迹复刻课程例题表「步骤/状态栈/符号栈/输入串/动作」（p62、p84）。
 
 #include <cstddef>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -69,5 +70,14 @@ private:
 //   std::invalid_argument Token 序列违约（空序列或末位非 EOF）。
 Ast parse(const std::vector<Token>& tokens, const ParseTable& table,
           std::vector<ParseStep>* trace = nullptr);
+
+// 将 AST 写为 DOT 文本文件（覆盖式）；D 可用 `dot -Tsvg <path> -o <path>.svg` 渲染。
+// 节点标签为「种类名 + 关键字段」，可空子节点（无 init / 无 else）不画边，
+// 树形状即体现缺省。同一输入产出稳定、可 diff 的 DOT。
+// 异常：文件无法打开时抛 std::runtime_error。
+void write_dot(const Ast& ast, const std::filesystem::path& out_path);
+
+// 便利重载：直接写 string，D 不想处理 filesystem::path 时用这个。
+void write_dot(const Ast& ast, const std::string& out_path);
 
 }  // namespace minic
