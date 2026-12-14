@@ -4,3 +4,5 @@
 /out/build/
 /.vs/
 /CMakeUserPresets.json
+*.pdf
+/编译原理-期末项目(2026).pdf
