@@ -18,5 +18,6 @@ struct Dfa {
 };
 
 Dfa build_dfa(const RulesNfa& nfa);
+Dfa minimize_dfa(const Dfa& dfa);
 
 }  // namespace minic
