@@ -11,6 +11,7 @@ endif()
 add_library(minic_lexer STATIC
     src/rule_reader.cpp
     src/nfa.cpp
+    src/dfa.cpp
 )
 target_include_directories(minic_lexer PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(minic_lexer PUBLIC cxx_std_17)
@@ -20,7 +21,12 @@ if(BUILD_TESTING)
     target_include_directories(minic_lexer_tests PRIVATE src)
     target_link_libraries(minic_lexer_tests PRIVATE minic_lexer)
     add_test(NAME minic_lexer COMMAND minic_lexer_tests)
-    set_tests_properties(minic_lexer PROPERTIES
+    add_executable(minic_dfa_tests tests/dfa_tests.cpp)
+    target_include_directories(minic_dfa_tests PRIVATE src)
+    target_link_libraries(minic_dfa_tests PRIVATE minic_lexer)
+    add_test(NAME minic_dfa COMMAND minic_dfa_tests)
+
+    set_tests_properties(minic_lexer minic_dfa PROPERTIES
         WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/rules"
         TIMEOUT 15
     )

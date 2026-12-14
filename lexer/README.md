@@ -4,7 +4,7 @@
 
 ## 当前进度
 
-已编写 MiniC 词法规则和 Token 预期样例，定义了公共接口，并完成规则读取器与 26 条 MiniC 规则的 Thompson NFA 构造。`generate_lexer` 和 `Scanner::scan` 已声明，等待 DFA 和扫描逻辑实现。
+已编写 MiniC 词法规则和 Token 预期样例，定义了公共接口，并完成规则读取器与 26 条 MiniC 规则的 Thompson NFA 构造和子集法确定化。`generate_lexer` 和 `Scanner::scan` 已声明，等待 DFA 最小化和扫描逻辑实现。
 
 | 文件 | 用途 |
 | --- | --- |
@@ -13,6 +13,7 @@
 | [include/minic/lexer/scanner.hpp](include/minic/lexer/scanner.hpp) | 声明生成扫描器和扫描源码的入口。 |
 | [src/rule_reader.hpp](src/rule_reader.hpp)、[src/rule_reader.cpp](src/rule_reader.cpp) | 按文件顺序把文本读为规则列表，保留正则原文和规则行号。对分隔符、空字段和无效处理方式提供中文报错。 |
 | [src/nfa.hpp](src/nfa.hpp)、[src/nfa.cpp](src/nfa.cpp) | 解析正则并合并规则 NFA。接受状态记录原规则下标，供子集法处理等长优先级。 |
+| [src/dfa.hpp](src/dfa.hpp)、[src/dfa.cpp](src/dfa.cpp) | 对合并后的 NFA 执行子集法。每个接受状态保留优先级最高的规则下标。 |
 | [tests/decl.mc](tests/decl.mc)、[tests/decl.expected.json](tests/decl.expected.json) | 扫描器验收样例及手工填写的预期 Token。 |
 
 ## 规则文件格式
@@ -37,6 +38,10 @@
 
 NFA 支持字面字符、连接、字符类和范围、分组、选择、重复与转义。各规则的起点通过 ε 边连接到同一总起点，接受状态关联规则文件顺序。构造阶段会报告带规则行号的正则错误，并拒绝能匹配空串的规则。已用规则文件验证 26 条规则的匹配。
 
+## DFA 验证
+
+CTest 的 minic_dfa 用全部 26 条规则验证 DFA 匹配，覆盖关键字优先级、标识符、前导零整数、多字符运算符和空白。
+
 ## 后续开发
 
-下一步用子集法将规则 NFA 转为 DFA，然后实现 DFA 最小化和源码扫描，最后用预期 Token 样例验证整条词法分析链路。
+下一步实现 DFA 最小化和源码扫描，最后用预期 Token 样例验证整条词法分析链路。

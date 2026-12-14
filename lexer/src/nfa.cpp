@@ -19,7 +19,7 @@ void add_epsilon(NfaTransitions& transitions, std::size_t from, std::size_t to) 
 NfaFragment make_literal_fragment(NfaTransitions& transitions, char symbol) {
     const auto start = add_state(transitions);
     const auto end = add_state(transitions);
-    transitions[start].push_back({end, symbol});
+    transitions[start].push_back({end, symbol});//用字符边连接两个状态
     return {start, end};
 }
 
