@@ -173,6 +173,105 @@ std::string format_production(const Production& production) {
     return text;
 }
 
+// --- 产生式签名校验（防止外部文法编号漂移） ---------------------------------
+//
+// reduce() 按产生式编号硬编码语义动作（SPEC §5），编号却由 B 的文法决定。
+// 若 B 重排或调换编号（仍在 0–37 内），reduce 会把新的右部按旧语义解释，
+// 静默构造出字段错位的 AST，测试全绿而结果错误。故每次 parse 前核对签名，
+// 一旦漂移立即 fail-fast，把隐式耦合变成显式可校验的契约。
+// 0 号增广产生式由 B 自动生成，左部名随起始符派生（S'、S'' 等），只校验右部。
+
+struct ProductionSignature {
+    ProductionId id;
+    std::string_view lhs;
+    std::vector<std::string_view> rhs;
+};
+
+const std::vector<ProductionSignature>& expected_productions() {
+    static const std::vector<ProductionSignature> expected = {
+        {0, "S'", {"S"}},
+        {1, "S", {"Program"}},
+        {2, "Program", {"StatementList"}},
+        {3, "StatementList", {"Statement", "StatementList"}},
+        {4, "StatementList", {}},
+        {5, "Statement", {"VarDecl"}},
+        {6, "Statement", {"AssignStmt"}},
+        {7, "Statement", {"IfStmt"}},
+        {8, "Statement", {"WhileStmt"}},
+        {9, "Statement", {"ReadStmt"}},
+        {10, "Statement", {"WriteStmt"}},
+        {11, "Statement", {"CompoundStmt"}},
+        {12, "VarDecl", {"int", "IDENT", ";"}},
+        {13, "VarDecl", {"int", "IDENT", "=", "Expr", ";"}},
+        {14, "AssignStmt", {"IDENT", "=", "Expr", ";"}},
+        {15, "CompoundStmt", {"{", "StatementList", "}"}},
+        {16, "IfStmt", {"if", "(", "Expr", ")", "Statement"}},
+        {17, "IfStmt", {"if", "(", "Expr", ")", "Statement", "else", "Statement"}},
+        {18, "WhileStmt", {"while", "(", "Expr", ")", "Statement"}},
+        {19, "ReadStmt", {"read", "(", "IDENT", ")", ";"}},
+        {20, "WriteStmt", {"write", "(", "Expr", ")", ";"}},
+        {21, "Expr", {"RelExpr"}},
+        {22, "RelExpr", {"AddExpr", "<", "AddExpr"}},
+        {23, "RelExpr", {"AddExpr", ">", "AddExpr"}},
+        {24, "RelExpr", {"AddExpr", "==", "AddExpr"}},
+        {25, "RelExpr", {"AddExpr", "!=", "AddExpr"}},
+        {26, "RelExpr", {"AddExpr", "<=", "AddExpr"}},
+        {27, "RelExpr", {"AddExpr", ">=", "AddExpr"}},
+        {28, "RelExpr", {"AddExpr"}},
+        {29, "AddExpr", {"AddExpr", "+", "Term"}},
+        {30, "AddExpr", {"AddExpr", "-", "Term"}},
+        {31, "AddExpr", {"Term"}},
+        {32, "Term", {"Term", "*", "Factor"}},
+        {33, "Term", {"Term", "/", "Factor"}},
+        {34, "Term", {"Factor"}},
+        {35, "Factor", {"IDENT"}},
+        {36, "Factor", {"NUMBER"}},
+        {37, "Factor", {"(", "Expr", ")"}},
+    };
+    return expected;
+}
+
+std::string summarize(const ProductionSignature& signature) {
+    std::string text(signature.lhs);
+    text += "→";
+    if (signature.rhs.empty()) {
+        return text + "ε";
+    }
+    for (std::size_t k = 0; k < signature.rhs.size(); ++k) {
+        if (k != 0) {
+            text += ' ';
+        }
+        text += signature.rhs[k];
+    }
+    return text;
+}
+
+bool same_rhs(const std::vector<std::string>& actual,
+              const std::vector<std::string_view>& expected) {
+    return actual.size() == expected.size() &&
+           std::equal(actual.begin(), actual.end(), expected.begin(),
+                      [](const std::string& left, std::string_view right) { return left == right; });
+}
+
+void verify_production_signatures(const ParseTable& table) {
+    for (const ProductionSignature& expected : expected_productions()) {
+        const Production* actual = nullptr;
+        try {
+            actual = &table.production(expected.id);
+        } catch (const std::out_of_range&) {
+            throw std::logic_error("分析表缺少产生式 " + std::to_string(expected.id) +
+                                   "：归约动作映射与文法不一致");
+        }
+        // 0 号只校验右部：左部非终结符名由 B 依起始符派生。
+        const bool lhs_ok = expected.id == 0 || actual->lhs == expected.lhs;
+        if (!lhs_ok || !same_rhs(actual->rhs, expected.rhs)) {
+            throw std::logic_error(
+                "分析表与归约动作映射不一致：产生式 " + std::to_string(expected.id) + " 期望「" +
+                summarize(expected) + "」，实际「" + format_production(*actual) + "」");
+        }
+    }
+}
+
 // --- 归约动作映射（SPEC §5，产生式 0–37 全表） -------------------------------
 //
 // args 按文法原顺序排列（args[i] 对应右部第 i 个符号）。动作分三类：
@@ -346,10 +445,25 @@ const std::string& SyntaxError::lexeme() const noexcept {
 
 Ast parse(const std::vector<Token>& tokens, const ParseTable& table,
           std::vector<ParseStep>* trace) {
-    // 调用契约：末位必须是一个 EOF（课程例题中的 '#'，p21）。
+    // 契约校验 1：末位必须是一个 EOF（课程例题中的 '#'，p21）。
     if (tokens.empty() || tokens.back().kind != "EOF") {
         throw std::invalid_argument("Token 序列必须非空且以 kind==\"EOF\" 结尾");
     }
+
+    // 契约校验 2：EOF 只能出现在末位。中途的 EOF 会让分析在该处直接 Accept，
+    // 静默丢弃其后的全部 Token——AST 不完整却不报错，故按契约违约处理。
+    for (std::size_t k = 0; k + 1 < tokens.size(); ++k) {
+        if (tokens[k].kind != "EOF") {
+            continue;
+        }
+        throw std::invalid_argument(
+            "Token 序列第 " + std::to_string(k + 1) + " 个 Token（第" +
+            std::to_string(tokens[k].line) + "行第" + std::to_string(tokens[k].column) +
+            "列）提前出现 EOF：只允许序列末位为 EOF");
+    }
+
+    // 契约校验 3：产生式编号必须与 §5 映射逐条一致，否则按旧语义构造错树。
+    verify_production_signatures(table);
 
     // 三栈一指针（SPEC §6.1）：状态栈、符号栈（仅供轨迹显示）、语义栈、输入指针。
     std::vector<StateId> states{table.start_state()};
