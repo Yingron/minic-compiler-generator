@@ -202,7 +202,11 @@ public:
 
 ```
 states ← [start_state()]；symbols ← 空；values ← 空；i ← 0
-校验：tokens 非空且末位 kind=="EOF"，否则 std::invalid_argument
+校验 1：tokens 非空且末位 kind=="EOF"，否则 std::invalid_argument
+校验 2：tokens[0..n-2] 不得出现 EOF（中途 EOF 会让分析提前 Accept、
+        静默丢弃后续输入），否则 std::invalid_argument（消息带序号与行列）
+校验 3：table 的 0–37 号产生式签名与 §5 映射逐条一致，否则 std::logic_error
+        （防 B 调整编号后按旧语义静默构造错树）
 轨迹（若启用）：追加「预备」行（step = 0）
 
 循环：
@@ -297,7 +301,8 @@ public:
 
 - 合法归约后 `go_to` 缺失 → `std::logic_error`，消息含状态编号与左部名。
 - `Accept` 时语义栈顶不是 Program 节点、未知产生式编号、语义值类型不符 → `std::logic_error`。
-- `tokens` 为空或末位非 EOF → `std::invalid_argument`。
+- `tokens` 为空、末位非 EOF、或中途出现 EOF → `std::invalid_argument`。
+- 分析表的 0–37 号产生式与 §5 映射签名不符（编号被重排/调换/缺失）→ `std::logic_error`，消息含编号、期望与实际的产生式文本；0 号只校验右部（左部由 B 依起始符派生）。
 
 ## 8　DOT 可视化（write_dot）
 
@@ -359,9 +364,10 @@ parser/
 | T7 | `int x; read(x);` | VarDecl 无 init；Read(name="x") |
 | T8 | 报错四件套：`int a,b;` / `write(1 < 2 < 3);` / `int x = 1` / 缺右括号 `write(1 + 2;` | 各自的行列、词素、期望集合（§7.2 表） |
 | T9 | 前导零与标识符 `int intx = 007;` | Integer.lexeme=="007"，Identifier/VarDecl name=="intx"（intx 是单个 IDENT） |
-| T10 | 违约输入：空 Token 序列、末位非 EOF | `std::invalid_argument` |
-| T11 | write_dot T1 的 AST | 生成的 dot 可被 `dot -Tsvg` 渲染（如环境有 graphviz 则断言退出码，否则仅内容断言）+ 关键行内容断言 |
+| T10 | 违约输入：空 Token 序列、末位非 EOF、中途提前出现 EOF | `std::invalid_argument`，中途 EOF 的消息含「提前出现 EOF」 |
+| T11 | write_dot T1 的 AST | 写入 `std::filesystem::temp_directory_path()`（跨平台，不硬编码 `/tmp`）；关键行内容断言 + 如环境有 graphviz 则断言 `dot -Tsvg` 产物 |
 | T12 | `int x;` 的分析轨迹（§6.4 示例表） | 步骤数 11、动作序列逐行等于预期（状态号除外）；每行满足 `states.size() == symbols.size() + 1` |
+| T13 | 编号漂移守卫：文法内调换 12/13 号后建表 | `parse` 入口抛 `std::logic_error`，消息含「产生式 12」「期望」「实际」 |
 
 演示五类语句（声明、赋值、分支、循环、输入输出）由 T1/T4/T5/T6/T7 合并覆盖。
 

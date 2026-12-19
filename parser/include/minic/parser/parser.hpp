@@ -65,9 +65,9 @@ private:
 //   拥有全部节点的 Ast，根节点为 Program；可独立于 tokens/table 使用。
 // 异常：
 //   SyntaxError          当前 Token 在分析表中无表项（空白格 = 报错标志）。
-//   std::logic_error     分析表或归约动作不一致（GOTO 缺失、语义值类型
-//                        不符、未知产生式编号、接受时栈顶非 Program）。
-//   std::invalid_argument Token 序列违约（空序列或末位非 EOF）。
+//   std::logic_error     分析表或归约动作不一致（产生式签名不符、GOTO 缺失、
+//                        语义值类型不符、未知产生式编号、接受时栈顶非 Program）。
+//   std::invalid_argument Token 序列违约（空序列、末位非 EOF、中途出现 EOF）。
 Ast parse(const std::vector<Token>& tokens, const ParseTable& table,
           std::vector<ParseStep>* trace = nullptr);
 
