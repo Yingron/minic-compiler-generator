@@ -1,6 +1,6 @@
 # SLR 分析表生成器
 
-负责人为 B（星虹熠），提交范围为 `parsergen/`。
+负责人为 B（星虹熠）。构建目标为 `minic_parsergen`。
 
 ## 文法文件
 
@@ -48,16 +48,18 @@
 
 合法归约后缺少 GOTO 表项，按分析表或接口不一致处理。向查询传入不存在的状态或产生式编号会抛出 `std::out_of_range`。B 按文法格式读取输入，读入错误会给出行号或缺失的声明。
 
-首次联调用 `int x = 10 - 3; write(x);`。C 可以先使用手写 Token，核对减法、带初值声明和输出依次出现 30、13、20 号归约，最后在 `EOF` 上接受。随后用嵌套 `if` 检查 AST 中的 `else` 归属。
+[联调示例](../integration/examples/handoff.mc) 中的 `int x = 10 - 3; write(x);` 会依次触发减法、带初值声明和输出对应的 30、13、20 号归约，最后在 `EOF` 上接受。[语法驱动测试](../parser/tests/parser_tests.cpp) 检查这组归约和嵌套 `if` 的 `else` 归属。
+
+`generate_table` 可以单独为上面的小文法建表。完整的 [mini-C 命令行程序](../integration/README.md) 还要构造 AST，因此会核对 mini-C 的产生式编号与左右部。调整文法行序时可保留原编号，新增语法结构时要同步实现[归约动作](../parser/src/parser.cpp)并核对[文法检查](../integration/cli/grammar_check.hpp)。
 
 ## 独立构建与验收
 
-使用支持 C++17 的编译器，从仓库根目录执行以下命令。也可以由根构建通过 `add_subdirectory(parsergen)` 接入同一个库目标。
+[根目录构建](../README.md)已包含本模块。在 Windows PowerShell 中也可从仓库根目录单独构建并运行 `minic_parsergen` 测试。
 
-```sh
-cmake -S parsergen -B ../minic-parsergen-build
-cmake --build ../minic-parsergen-build --config Debug
-ctest --test-dir ../minic-parsergen-build -C Debug --output-on-failure
+```powershell
+cmake -S parsergen -B build-parsergen -G "Visual Studio 17 2022" -A x64
+cmake --build build-parsergen --config Release
+cmake -E chdir build-parsergen ctest -C Release --output-on-failure
 ```
 
 测试使用公共查表接口，覆盖换文法后重新生成、空产生式与 FOLLOW 传播、运算符优先级、无效输入、冲突诊断和悬空 `else`。添加 `-V` 可查看嵌套 `if` 用例中记录的冲突状态及其移进目标。
