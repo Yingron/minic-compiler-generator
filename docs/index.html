@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>mini-C 编译器演示</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <svg class="icons" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <symbol id="book" viewBox="0 0 24 24">
+          <path d="M5 3h14v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm-2 16a2 2 0 0 1 2-2h14M8 8h6m-6 4h4" />
+        </symbol>
+        <symbol id="screen" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6" /></symbol>
+        <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5" /></symbol>
+        <symbol id="grid" viewBox="0 0 24 24">
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <path d="M3 10h18M3 15h18M10 10v10" />
+        </symbol>
+        <symbol id="branch" viewBox="0 0 24 24">
+          <rect x="9" y="2" width="6" height="6" rx="1" />
+          <path d="M12 8v4m-7 4v-4h14v4" />
+          <rect x="2" y="16" width="6" height="6" rx="1" />
+          <rect x="16" y="16" width="6" height="6" rx="1" />
+        </symbol>
+        <symbol id="file" viewBox="0 0 24 24">
+          <path d="M5 2h9l5 5v15H5zM13 2v6h6m-9 4-2 2 2 2m4-4 2 2-2 2" />
+        </symbol>
+        <symbol id="term" viewBox="0 0 24 24"><path d="m4 5 7 7-7 7m9-1h8" /></symbol>
+        <symbol id="play" viewBox="0 0 24 24">
+          <path fill="currentColor" d="M5 3.5 20 12 5 20.5z" />
+        </symbol>
+        <symbol id="reset" viewBox="0 0 24 24"><path d="M3 4v6h6m-6 0a9 9 0 1 1 1 7" /></symbol>
+        <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></symbol>
+        <symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14" /></symbol>
+        <symbol id="fit" viewBox="0 0 24 24">
+          <rect x="4" y="4" width="16" height="16" rx="2" />
+          <rect x="9" y="9" width="6" height="6" rx="1" />
+        </symbol>
+        <symbol id="up" viewBox="0 0 24 24"><path d="M4 18v-7q0-4 4-4h12m-5-5 5 5-5 5" /></symbol>
+        <symbol id="jump" viewBox="0 0 24 24"><path d="M4 5v7q0 4 4 4h12m-5-5 5 5-5 5" /></symbol>
+        <symbol id="x" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5" /></symbol>
+        <symbol id="ok" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="9" />
+          <path d="m8 12 3 3 5-6" />
+        </symbol>
+      </defs>
+    </svg>
+    <div id="app">
+      <header>
+        <div class="logo">
+          <svg viewBox="0 0 40 40">
+            <rect width="40" height="40" rx="11" fill="#067c6b" />
+            <path
+              d="m10 14 7 6-7 6m20-12-7 6 7 6"
+              stroke="white"
+              stroke-width="3"
+              fill="none"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+            />
+            <circle cx="20" cy="10" r="2.5" fill="#adf1c6" />
+            <circle cx="20" cy="30" r="2.5" fill="#adf1c6" /></svg
+          ><strong>mini-C</strong>
+        </div>
+        <h1>编译器演示</h1>
+        <div class="grow"></div>
+        <div id="mode"></div>
+        <div class="row actions">
+          <button id="rules" class="plain" title="查看生成规则" data-ico="book">
+            <span>生成规则</span></button
+          ><button id="full" title="切换全屏" data-ico="screen"><span>全屏</span></button>
+        </div>
+      </header>
+      <div id="strip">
+        <span class="sub">示例</span>
+        <nav id="examples" aria-label="示例程序"></nav>
+        <div class="grow"></div>
+        <span id="state" role="status"></span><button class="primary" id="run"></button>
+      </div>
+      <main>
+        <div class="left">
+          <section class="source">
+            <div class="head">
+              <i data-ico="file"></i>
+              <h2>源程序</h2>
+              <span class="hint" id="filename">demo.mc</span>
+              <div class="grow"></div>
+              <button id="restore" data-ico="reset" title="恢复当前示例"></button
+              ><button data-save="source" data-ico="down" title="保存源程序"></button>
+            </div>
+            <div id="editor">
+              <pre id="paint" aria-hidden="true"></pre>
+              <div id="numbers" aria-hidden="true"></div>
+              <textarea
+                id="src"
+                aria-label="mini-C 源程序"
+                autocomplete="off"
+                autocorrect="off"
+                autocapitalize="off"
+                wrap="off"
+                spellcheck="false"
+              ></textarea>
+            </div>
+          </section>
+          <section class="tokens">
+            <div class="head">
+              <i data-ico="grid"></i>
+              <h2>词法分析</h2>
+              <span class="stat" id="nTok"></span>
+              <div class="grow"></div>
+              <button data-ico="down" class="save" data-save="raw" title="保存 tokens.json"></button>
+            </div>
+            <div class="scroll" id="tokens"></div>
+          </section>
+        </div>
+        <section class="tree">
+          <div class="head">
+            <i data-ico="branch"></i>
+            <h2>抽象语法树</h2>
+            <span id="nTree" class="stat"></span>
+            <div class="grow"></div>
+            <div class="tools">
+              <button data-ico="minus" title="缩小" id="minusBtn"></button
+              ><button id="plusBtn" data-ico="plus" title="放大"></button
+              ><button id="fitBtn" data-ico="fit" title="适应窗口"></button
+              ><button data-ico="screen" id="expand" title="展开或收起语法树"></button
+              ><button data-save="dot" data-ico="down" title="保存 ast.dot"></button>
+            </div>
+          </div>
+          <div id="treeArea">
+            <svg
+              id="svg"
+              xmlns="http://www.w3.org/2000/svg"
+              aria-label="由 ast.dot 绘制的抽象语法树"
+            ></svg>
+            <div id="diag" hidden></div>
+          </div>
+          <div id="legend">
+            <span class="statement"><i></i>语句</span><span class="binary"><i></i>运算符</span
+            ><span class="ident"><i></i>标识符</span><span class="integer"><i></i>整数</span>
+          </div>
+          <div id="info"></div>
+        </section>
+        <section class="tac">
+          <div class="head">
+            <i data-ico="term"></i>
+            <h2>三地址代码</h2>
+            <span class="stat" id="nTac"></span>
+            <div class="grow"></div>
+            <button class="save" title="保存 ir.tac" data-ico="down" data-save="tac"></button>
+          </div>
+          <div id="tacList"></div>
+          <div id="explain"></div>
+        </section>
+      </main>
+      <footer>
+        <code id="files">minic.lex　+　minic.grammar</code><span class="grow"></span
+        ><span id="hintLine"></span>
+      </footer>
+    </div>
+    <dialog id="modal">
+      <div class="head">
+        <h2 id="modalTitle"></h2>
+        <div class="grow"></div>
+        <button data-ico="x" title="关闭" id="close"></button>
+      </div>
+      <div class="dialogbody" id="modalContent"></div>
+    </dialog>
+
+    <script src="./engine/inputs.js"></script>
+    <script src="./engine/minic.js"></script>
+    <script src="./compiler.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>
