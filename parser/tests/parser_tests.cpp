@@ -483,10 +483,13 @@ void test_write_dot() {
     const std::string command =
         "dot -Tsvg \"" + path.string() + "\" -o \"" + svg.string() + "\"" + quiet;
     if (std::system(command.c_str()) == 0) {
+        // Graphviz 的 SVG 头部含 XML 声明、DOCTYPE、注释，`<svg` 出现在第 6–7 行。
+        // 只读第一行会误判失败，故读取全文再断言。
         std::ifstream rendered(svg);
-        std::string head;
-        std::getline(rendered, head);
-        require(head.find("<svg") != std::string::npos, "graphviz 应输出 SVG");
+        std::ostringstream svg_oss;
+        svg_oss << rendered.rdbuf();
+        const std::string svg_text = svg_oss.str();
+        require(svg_text.find("<svg") != std::string::npos, "graphviz 应输出 SVG");
     }
 }
 
