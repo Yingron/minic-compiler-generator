@@ -1,10 +1,11 @@
-// parser 模块测试：手写 Token + B 的真实分析表，覆盖 SPEC §10 的 T1–T10、T12。
+// parser 模块测试：手写 Token + B 的真实分析表，覆盖 SPEC §10 的 T1–T13。
 // 风格与 parsergen 的测试一致：require(condition, 描述)，失败即抛异常。
 
 #include "minic/parser/parser.hpp"
 
 #include <cstddef>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -311,7 +312,7 @@ void test_leading_zero_and_ident() {
     require(same_ast(ast.root(), *expected), "前导零与 intx 识别不符合预期");
 }
 
-// T10：违约输入——空序列、末位非 EOF。
+// T10：违约输入——空序列、末位非 EOF、中途提前出现 EOF。
 void test_contract_violations() {
     Builder b;
     b.kw("int").id("x").sym(";");
@@ -324,6 +325,85 @@ void test_contract_violations() {
         parse(b.take(), table());
         require(false, "末位非 EOF 应抛 invalid_argument");
     } catch (const std::invalid_argument&) {
+    }
+
+    // 中途 EOF：若按 Accept 接受会静默丢弃其后的 write(x);（AST 不完整）。
+    std::vector<Token> early_eof = b.take();
+    early_eof.push_back(Token{"EOF", "", 1, 7});
+    early_eof.push_back(Token{"write", "write", 1, 8});
+    early_eof.push_back(Token{"(", "(", 1, 13});
+    early_eof.push_back(Token{"IDENT", "x", 1, 14});
+    early_eof.push_back(Token{")", ")", 1, 15});
+    early_eof.push_back(Token{";", ";", 1, 16});
+    early_eof.push_back(Token{"EOF", "", 1, 17});
+    try {
+        parse(early_eof, table());
+        require(false, "中途出现 EOF 应抛 invalid_argument");
+    } catch (const std::invalid_argument& error) {
+        require(std::string(error.what()).find("提前出现 EOF") != std::string::npos,
+                "中途 EOF 的消息应说明「提前出现 EOF」");
+    }
+}
+
+// T13：产生式编号漂移守卫——文法里调换 12/13 号后，parse 必须在入口 fail-fast，
+// 而不是按旧映射把「带初始化的声明」错当「无初始化的声明」。
+void test_production_signature_guard() {
+    const char* drifted_grammar = R"GRAM(%start S
+
+1 S -> Program
+2 Program -> StatementList
+3 StatementList -> Statement StatementList
+4 StatementList -> %empty
+5 Statement -> VarDecl
+6 Statement -> AssignStmt
+7 Statement -> IfStmt
+8 Statement -> WhileStmt
+9 Statement -> ReadStmt
+10 Statement -> WriteStmt
+11 Statement -> CompoundStmt
+12 VarDecl -> int IDENT = Expr ;
+13 VarDecl -> int IDENT ;
+14 AssignStmt -> IDENT = Expr ;
+15 CompoundStmt -> { StatementList }
+16 IfStmt -> if ( Expr ) Statement
+17 IfStmt -> if ( Expr ) Statement else Statement
+18 WhileStmt -> while ( Expr ) Statement
+19 ReadStmt -> read ( IDENT ) ;
+20 WriteStmt -> write ( Expr ) ;
+21 Expr -> RelExpr
+22 RelExpr -> AddExpr < AddExpr
+23 RelExpr -> AddExpr > AddExpr
+24 RelExpr -> AddExpr == AddExpr
+25 RelExpr -> AddExpr != AddExpr
+26 RelExpr -> AddExpr <= AddExpr
+27 RelExpr -> AddExpr >= AddExpr
+28 RelExpr -> AddExpr
+29 AddExpr -> AddExpr + Term
+30 AddExpr -> AddExpr - Term
+31 AddExpr -> Term
+32 Term -> Term * Factor
+33 Term -> Term / Factor
+34 Term -> Factor
+35 Factor -> IDENT
+36 Factor -> NUMBER
+37 Factor -> ( Expr )
+)GRAM";
+    const ParseTable drifted = generate_table(drifted_grammar);
+
+    Builder b;
+    b.kw("int").id("x").sym(";");
+    try {
+        parse(b.build(), drifted);
+        require(false, "产生式编号漂移应在 parse 入口抛 logic_error");
+    } catch (const std::invalid_argument&) {
+        require(false, "编号漂移应抛 logic_error 而非 invalid_argument");
+    } catch (const std::logic_error& error) {
+        const std::string message = error.what();
+        require(message.find("产生式 12") != std::string::npos,
+                "漂移消息应指出产生式 12：" + message);
+        require(message.find("期望") != std::string::npos &&
+                    message.find("实际") != std::string::npos,
+                "漂移消息应同时给出期望与实际：" + message);
     }
 }
 
@@ -366,7 +446,9 @@ void test_write_dot() {
     b.kw("write").sym("(").id("x").sym(")").sym(";");
     Ast ast = parse(b.build(), table());
 
-    const std::string path = "/tmp/minic_parser_t11.dot";
+    // 跨平台临时目录（Windows 无 /tmp，硬编码会让 CTest 在 Windows 上失败）。
+    const std::filesystem::path path =
+        std::filesystem::temp_directory_path() / "minic_parser_t11.dot";
     write_dot(ast, path);
 
     std::ifstream file(path);
@@ -390,11 +472,20 @@ void test_write_dot() {
     // 可空子节点不画边
     require(dot.find("VarDecl") != std::string::npos, "DOT 缺少 VarDecl");
 
-    // 渲染尝试：本机没装 graphviz 时跳过，不阻塞
-    if (std::system(("which dot >/dev/null 2>&1 && dot -Tsvg " + path + " -o /tmp/minic_parser_t11.svg").c_str()) == 0) {
-        std::ifstream svg("/tmp/minic_parser_t11.svg");
+    // 渲染尝试：未装 graphviz 时 dot 返回非零即跳过，不阻塞测试。
+    // 空设备名按平台选择，避免依赖 Unix 的 which / /dev/null。
+#ifdef _WIN32
+    const std::string quiet = " >NUL 2>&1";
+#else
+    const std::string quiet = " >/dev/null 2>&1";
+#endif
+    const std::filesystem::path svg = path.parent_path() / "minic_parser_t11.svg";
+    const std::string command =
+        "dot -Tsvg \"" + path.string() + "\" -o \"" + svg.string() + "\"" + quiet;
+    if (std::system(command.c_str()) == 0) {
+        std::ifstream rendered(svg);
         std::string head;
-        std::getline(svg, head);
+        std::getline(rendered, head);
         require(head.find("<svg") != std::string::npos, "graphviz 应输出 SVG");
     }
 }
@@ -413,12 +504,13 @@ int main() {
         test_syntax_errors();
         test_leading_zero_and_ident();
         test_contract_violations();
+        test_production_signature_guard();
         test_trace_of_decl();
         test_write_dot();
     } catch (const std::exception& error) {
         std::cerr << "parser 测试失败：" << error.what() << std::endl;
         return 1;
     }
-    std::cout << "parser 测试全部通过（12 组用例）" << std::endl;
+    std::cout << "parser 测试全部通过（13 组用例）" << std::endl;
     return 0;
 }
