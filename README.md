@@ -56,7 +56,7 @@ cmake -E chdir build ctest --output-on-failure
 | 成员 | 模块及构建目标 | 职责与输出 |
 | --- | --- | --- |
 | A · 韩钰 | [词法分析](lexer/README.md) · `minic_lexer` | 用 Thompson 算法、子集法和 DFA 最小化生成扫描器，输出带位置的 Token |
-| B · 星虹熠 | [语法分析表](parsergen/README.md) · `minic_parsergen` | 计算 FIRST、FOLLOW 和 LR(0) 项目集，生成 SLR 的 ACTION、GOTO 表及产生式信息 |
+| B · 辛泓毅 | [语法分析表](parsergen/README.md) · `minic_parsergen` | 计算 FIRST、FOLLOW 和 LR(0) 项目集，生成 SLR 的 ACTION、GOTO 表及产生式信息 |
 | C · 庞乐鸣 | [语法分析与 AST](parser/README.md) · `minic_parser` | 按表移进、归约，构造 AST，报告语法错误，导出 DOT |
 | D · 龚滢蓉 | [中间代码与集成](integration/README.md) · `minic_ir`、`minic` | 遍历 AST 生成三地址代码，串联命令行、端到端测试和[网页演示](integration/web/README.md)，汇总交付材料 |
 

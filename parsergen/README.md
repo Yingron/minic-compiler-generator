@@ -1,6 +1,6 @@
 # SLR 分析表生成器
 
-负责人为 B（星虹熠）。构建目标为 `minic_parsergen`。
+负责人为 B（辛泓毅）。构建目标为 `minic_parsergen`。
 
 ## 文法文件
 
