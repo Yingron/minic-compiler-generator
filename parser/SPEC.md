@@ -167,7 +167,8 @@ public:
 | 17 `IfStmt → if ( Expr ) Statement else Statement` | 7 | `If(cond, then, else=Stmt)` |
 | 18 `WhileStmt → while ( Expr ) Statement` | 5 | `While(cond, body=Stmt)` |
 | 19 `ReadStmt → read ( IDENT ) ;` | 5 | `Read(name=IDENT.lexeme)` |
-| 20 `WriteStmt → write ( Expr ) ;` | 5 | `Write(value=Expr)` |
+| 20 `WriteStmt → write ( Expr ) ;`（默认） | 5 | `Write(value=Expr)`，取 `args[2]` |
+| 20 `WriteStmt → write Expr ;`（替换默认右部时） | 3 | `Write(value=Expr)`，取 `args[1]` |
 | 21 `Expr → RelExpr` | 1 | 透传 |
 | 22–27 `RelExpr → AddExpr <op> AddExpr` | 3 | `Binary(op)`，op ∈ `< > == != <= >=` |
 | 28 `RelExpr → AddExpr` | 1 | 透传 |

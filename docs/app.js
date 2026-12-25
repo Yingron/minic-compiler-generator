@@ -8,6 +8,7 @@ const examples = [
   },
   { title: "词法错误", source: "int x = @;\nwrite(x);\n", fix: "把 @ 换成整数，例如 7。" },
   { title: "语法错误", source: "int x = 1", fix: "在数字 1 后补一个分号。" },
+  { title: "输出语句", source: "int x = 3;\nwrite(x + 2 * 4);" },
 ];
 
 const $ = (id) => document.getElementById(id),
@@ -28,7 +29,8 @@ all("[data-ico]").forEach((e) => {
 const src = $("src"),
   svg = $("svg");
 let sample = 0,
-  alias = false,
+  keyword = "write",
+  writeRhs = standardRhs,
   seq = 0,
   result = null,
   mark = null;
@@ -43,7 +45,7 @@ $("examples").innerHTML = examples
   .join("");
 function exampleSource() {
   const code = examples[sample].source;
-  return alias ? code.replace(/\bwrite\b/g, "print") : code;
+  return code.replace(/\bwrite\b/g, keyword);
 }
 function paint() {
   const lines = src.value.split("\n");
@@ -58,7 +60,7 @@ function paint() {
           const x = m[0],
             cl = /^(if|else|while|int)$/.test(x)
               ? "key"
-              : /^(read|write|print)$/.test(x)
+              : (x === "read" || x === keyword)
                 ? "fn"
                 : /^\d/.test(x)
                   ? "num"
@@ -500,7 +502,7 @@ function show(data, pending) {
   diag.hidden = success;
   if (success) {
     state("编译成功");
-    if (alias) focusToken(data.tokens.findIndex((t) => t.kind === "write" && t.lexeme === "print"));
+    if (keyword !== "write") focusToken(data.tokens.findIndex((t) => t.kind === "write" && t.lexeme === keyword));
     return;
   }
   if (!data) {
@@ -555,7 +557,7 @@ async function run() {
   show(null, "编译中");
   $("run").disabled = true;
   try {
-    const data = await compileSource(code, alias);
+    const data = await compileSource(code, keyword, writeRhs);
     if (id === seq) show(data);
   } catch (error) {
     console.error(error);
@@ -569,9 +571,10 @@ async function run() {
   }
 }
 function updateRules() {
-  $("rules").classList.toggle("on", alias);
-  $("rules").querySelector("span").textContent = alias ? "规则用 print" : "生成规则";
-  $("files").textContent = alias ? "minic.lex (print)　+　minic.grammar" : "minic.lex　+　minic.grammar";
+  const changed = keyword !== "write" || writeRhs !== standardRhs;
+  $("rules").classList.toggle("on", changed);
+  $("currentRules").textContent = "输出语句　" + writeRhs.replace("write", keyword);
+  $("files").textContent = "minic.lex　+　minic.grammar" + (changed ? "　（已修改）" : "　（默认规则）");
   $("hintLine").textContent = "点击 Token 定位源代码，点击指令查看跳转";
 }
 function load(i) {
@@ -611,51 +614,87 @@ modal.onclick = (e) => {
   if (e.target === modal) modal.close();
 };
 $("rules").onclick = () => {
-  const n = inputs.lex.trim().split("\n").length,
-    k = inputs.grammar.split("\n").filter((l) => /^\d+ /.test(l)).length;
-  openModal(
-    "生成器输入",
-    '<div class="row"><button class="on" id="lexView">minic.lex　' +
-      n +
-      ' 条规则</button><button id="grammarView">minic.grammar　' +
-      k +
-      ' 条产生式</button></div><p id="ruleInfo"></p><pre id="rulesText"></pre><div id="switchArea"><p style="margin-top:16px" id="explanation"></p><button id="switch" class="primary"></button></div>',
-  );
-  const choose = (grammar) => {
-    $("lexView").classList.toggle("on", !grammar);
-    $("grammarView").classList.toggle("on", grammar);
-    $("switchArea").hidden = grammar;
-    $("ruleInfo").textContent = grammar
-      ? "每次编译都从文法生成 SLR 分析表。AST 归约动作对应这 37 条产生式的编号与结构。"
-      : "每行依次是 Token 类别、处理方式和正则表达式。最长匹配相同时，排在前面的规则优先。";
-    const lex = lexerRules(alias);
-    $("rulesText").innerHTML = grammar
-      ? esc(inputs.grammar)
-      : lex
-          .split("\n")
-          .map((l) => (l.startsWith("write\t") ? "<em>" + esc(l) + "</em>" : esc(l)))
-          .join("\n");
-    $("rulesText").scrollTop = 0;
+  openModal("编辑生成规则", `
+    <div class="row tabs">
+      <button id="lexView">词法规则　minic.lex</button>
+      <button id="grammarView">语法规则　minic.grammar</button>
+      <div class="grow"></div>
+      <button id="overview">查看全部规则</button>
+    </div>
+    <div id="lineEditor">
+      <p id="ruleInfo"></p>
+      <div class="ruleArea">
+        <pre id="beforeRow"></pre>
+        <div class="codeRow"><code id="prefix"></code><input aria-label="当前规则" spellcheck="false" autocomplete="off" id="ruleEdit"></div>
+        <pre id="afterRow"></pre>
+      </div>
+      <div id="helpLine"></div>
+      <div class="previewLine"><span>修改前</span><code id="current"></code></div>
+      <div class="previewLine"><span>修改后</span><code id="future"></code></div>
+    </div>
+    <pre id="allRules" hidden></pre>
+    <div class="row bottom">
+      <button id="defaults" class="plain">恢复两项默认规则</button>
+      <div class="grow"></div>
+      <span id="msg" role="status"></span>
+      <button id="applyRules" class="primary">应用并编译</button>
+    </div>`);
+  let grammar = false;
+  const box = $("ruleEdit"), both = $("applyRules");
+  let lexDraft = keyword, grammarDraft = writeRhs;
+  const clean = () => box.value.trim().replace(/\s+/g," ");
+  const render = () => {
+    if (grammar) grammarDraft = clean(); else lexDraft = clean();
+    const error = !/^[A-Za-z_][A-Za-z0-9_]{0,23}$/.test(lexDraft) ||
+      ["read","int","while","if","else"].includes(lexDraft)
+        ? "请填写一个未占用的输出关键字"
+        : ![standardRhs,extendedRhs].includes(grammarDraft)
+          ? "请核对第 20 条产生式" : "";
+    $("future").textContent = grammar ? "20 WriteStmt -> " + grammarDraft : "write    emit    " + lexDraft;
+    $("msg").textContent = error;
+    both.disabled = !!error;
+    $("allRules").textContent = grammar ? grammarRules(grammarDraft) : lexerRules(lexDraft);
   };
-  $("lexView").onclick = () => choose(false);
-  $("grammarView").onclick = () => choose(true);
-  $("explanation").textContent = "切换规则后，输出语句的 Token 类别仍为 write，文法保持不变。";
-  const dest = alias ? "write" : "print";
-  $("explanation").insertAdjacentHTML(
-    "beforeend",
-    '<br><label><input id="syncSource" type="checkbox" checked> 同步替换源码中的输出关键字</label>',
-  );
-  $("switch").textContent = "切换为 " + dest + " 并编译";
-  $("switch").onclick = () => {
-    const change = $("syncSource").checked;
-    let code = src.value;
-    if (change) code = code.replace(alias ? /\bprint\b/g : /\bwrite\b/g, dest);
-    alias = !alias;
+  function choose(isGrammar) {
+    grammar = isGrammar;
+    $("lexView").classList.toggle("on",!grammar);
+    $("grammarView").classList.toggle("on",grammar);
+    $("ruleInfo").textContent = grammar
+      ? "第 20 条产生式决定输出语句的结构。应用修改后，编译器会重新生成 SLR 分析表。"
+      : "第 6 条规则定义输出关键字。修改最后一列，扫描器将按新的拼写识别 write 类别。";
+    const rows = (grammar ? inputs.grammar : inputs.lex).split("\n").filter(s => s.trim().length);
+    const i = rows.findIndex(s=>s.startsWith(grammar?"20 WriteStmt":"write\t"));
+    const fmt = s => grammar ? s : s.split("\t").map((v,j)=>j===0?v.padEnd(9):j===1?v.padEnd(8):v).join("");
+    $("beforeRow").textContent = rows.slice(i-2,i).map(fmt).join("\n");
+    $("afterRow").textContent = rows.slice(i+1,i+3).map(fmt).join("\n");
+    $("prefix").textContent = grammar ? "20 WriteStmt -> " : "write    emit    ";
+    box.value = grammar ? grammarDraft : lexDraft;
+    $("current").textContent = grammar ? "20 WriteStmt -> "+writeRhs : "write    emit    "+keyword;
+    $("helpLine").textContent = grammar
+      ? "可用写法　write ( Expr ) ;　或　write Expr ;"
+      : "可输入 write、print 等标识符。源程序保持不变。";
+    render();
+    $("allRules").scrollTop=0;
+  }
+  $("lexView").onclick=()=>choose(false);
+  $("grammarView").onclick=()=>choose(true);
+  $("overview").onclick=()=>{
+    const open = $("allRules").hidden;
+    $("allRules").hidden=!open;
+    $("lineEditor").hidden=open;
+    $("overview").textContent=open?"返回编辑":"查看全部规则";
+  };
+  box.oninput=render;
+  box.onkeydown=e=>{if(e.key==="Enter"&&!both.disabled)both.click()};
+  function apply(k, rhs) {
+    keyword=k;
+    writeRhs=rhs;
     modal.close();
     updateRules();
-    resetEditor(code);
     run();
-  };
+  }
+  both.onclick=()=>apply(lexDraft,grammarDraft);
+  $("defaults").onclick=()=>apply("write", standardRhs);
   choose(false);
 };
 $("full").onclick = async () => {

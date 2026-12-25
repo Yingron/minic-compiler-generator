@@ -741,6 +741,30 @@ dialog::backdrop {
   margin-bottom: 12px;
   flex-wrap: wrap;
 }
+#currentRules {font: 1em var(--mono); color:#245261}
+#modal .head {padding-inline:24px; min-height:58px}
+#modalContent {padding:18px 25px 22px}
+#modalContent .tabs {margin-bottom:15px}
+#modalContent .bottom {margin:18px 0 0; padding-top:17px; border-top:1px solid var(--border)}
+#modalContent #overview {color:var(--teal); font-size:0.92em}
+.ruleArea {background:#122638; padding:14px 0; border-radius:10px}
+.dialogbody .ruleArea pre {color:#c3d6e3; padding:0 20px; line-height:1.52; background:none; border-radius:0}
+.codeRow {display:flex; align-items:center; background:#19404a; padding:6px 20px; margin:6px 0; color:#93f5d9; font:var(--sz)/1.55 var(--mono);white-space:pre}
+#ruleEdit {width: 18em; min-width:0; padding:3px 10px; color:white; font:inherit; background:#0f2d39; border:1px solid #54d7b8; border-radius:5px}
+#ruleEdit:focus {outline:2px solid #5af3bf; outline-offset:1px}
+#ruleEdit::selection {background:#3170b6;color:white}
+#helpLine {margin:10px 0 12px;color:#516579;font-size:0.94em}
+.previewLine {display:flex; align-items:center; gap:20px; color:#546c7a; line-height:1.8}
+.previewLine code {white-space:pre;font:1.13em var(--mono)}
+#future {color:#006c58;font-weight:700}
+#msg {color:#b44738;font-size:0.9em}
+@media (max-width: 1130px){#currentRules{display:none}}
+@media (max-width: 650px){
+  .codeRow {flex-direction:column;align-items:flex-start}
+  .previewLine {gap:5px;font-size:0.78em}
+  #ruleEdit {width:100%}
+  #modalContent {padding:12px}
+}
 kbd {
   font-family: var(--mono);
 }
@@ -757,7 +781,7 @@ kbd {
     padding-block: 0.43em;
   }
 }
-@media (max-height: 780px) {
+@media (max-height: 815px) {
   .tacLine {
     padding-block: 0.22em;
   }

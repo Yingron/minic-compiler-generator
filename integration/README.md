@@ -65,5 +65,6 @@ cmake -E chdir build ctest -C Release -L integration --output-on-failure
 | [minic_tac](tests/tac_tests.cpp) | 表达式、作用域、控制流和指令生成 |
 | [minic_cli_success](tests/success.cmake) | 两个示例、空程序、外部规则切换和输出文件 |
 | [minic_cli_errors](tests/errors.cmake) | 参数、文件保护、词法与语法诊断、无效规则及文法不兼容 |
+| [minic_cli_rules](tests/rules.cmake) | 替换输出关键字、切换第 20 号产生式、比较 AST 与三地址代码、拒绝不兼容的规则 |
 
 `deliverables/` 预留给设计文档、答辩 PPT 和演示结果。网页发布文件单独存放在 [docs/](../docs/)。
