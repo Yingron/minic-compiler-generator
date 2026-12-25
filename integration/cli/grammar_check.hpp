@@ -58,7 +58,9 @@ inline void check_ast_grammar(const ParseTable& table) {
             for (const auto& symbol : rule.rhs) {
                 actual += " " + symbol;
             }
-            if (actual != signature) {
+            // 第 20 条还可写成无外层括号的形式。两种结构均有对应的 AST 动作。
+            const bool short_write = id == 20 && actual == "WriteStmt -> write Expr ;";
+            if (actual != signature && !short_write) {
                 throw std::runtime_error("产生式 " + std::to_string(id) +
                     " 与 mini-C AST 不兼容，期望 " + signature + "，实际为 " + actual);
             }

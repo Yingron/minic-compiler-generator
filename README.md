@@ -11,6 +11,7 @@
 1. 选择“循环与分支”，点击词法表中的 `==`，查看源码中对应的位置。
 2. 在语法树上点击 `If`，沿高亮路径查看它所在的循环体。点击三地址代码第 4 行，查看条件不成立时跳转到的 `L2`。
 3. 选择“语法错误”，在 `int x = 1` 末尾补上分号，按 `Ctrl + Enter` 重新编译。
+4. 选择“输出语句”，按[规则修改示例](integration/web/README.md#修改输出语句的规则)将 `write(x + 2 * 4);` 改为 `print x + 2 * 4;`，分别观察词法规则和语法规则对编译结果的影响。
 
 各面板的下载按钮可保存源码、Token、AST 的 DOT 文件和三地址代码。项目生成中间代码，不执行 mini-C 程序。
 
@@ -24,7 +25,7 @@ cmake --build build --config Release
 cmake -E chdir build ctest -C Release --output-on-failure
 ```
 
-默认包含 8 项测试，覆盖词法规则、DFA、扫描器、SLR 建表、语法分析、三地址代码和两组命令行测试。若只需编译程序，可在配置命令末尾加 `-DBUILD_TESTING=OFF` 并跳过测试命令。
+默认包含 9 项测试，覆盖词法规则、DFA、扫描器、SLR 建表、语法分析、三地址代码和三组命令行测试。若只需编译程序，可在配置命令末尾加 `-DBUILD_TESTING=OFF` 并跳过测试命令。
 
 ### 运行示例
 
@@ -60,7 +61,7 @@ cmake -E chdir build ctest --output-on-failure
 | C · 庞乐鸣 | [语法分析与 AST](parser/README.md) · `minic_parser` | 按表移进、归约，构造 AST，报告语法错误，导出 DOT |
 | D · 龚滢蓉 | [中间代码与集成](integration/README.md) · `minic_ir`、`minic` | 遍历 AST 生成三地址代码，串联命令行、端到端测试和[网页演示](integration/web/README.md)，汇总交付材料 |
 
-扫描器和分析表都由外部规则生成。AST 的归约动作依赖 mini-C 文法的 1–37 号产生式。若修改编号或结构，需要同步调整归约动作和文法校验。接口与节点约定见[模块接口约定](约定v1.md)和 [AST 规格](parser/SPEC.md)。
+扫描器和分析表都由外部规则生成。AST 的归约动作依赖 mini-C 文法的 1–37 号产生式。第 20 号产生式默认使用 `write ( Expr ) ;`，也可改用 `write Expr ;`。其他编号或结构变更需要同步调整归约动作和文法校验。接口与节点约定见[模块接口约定](约定v1.md)和 [AST 规格](parser/SPEC.md)。
 
 ## 协作与提交
 

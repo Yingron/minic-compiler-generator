@@ -264,7 +264,9 @@ void verify_production_signatures(const ParseTable& table) {
         }
         // 0 号只校验右部：左部非终结符名由 B 依起始符派生。
         const bool lhs_ok = expected.id == 0 || actual->lhs == expected.lhs;
-        if (!lhs_ok || !same_rhs(actual->rhs, expected.rhs)) {
+        const bool short_write = expected.id == 20 &&
+            same_rhs(actual->rhs, {"write", "Expr", ";"});
+        if (!lhs_ok || (!short_write && !same_rhs(actual->rhs, expected.rhs))) {
             throw std::logic_error(
                 "分析表与归约动作映射不一致：产生式 " + std::to_string(expected.id) + " 期望「" +
                 summarize(expected) + "」，实际「" + format_production(*actual) + "」");
@@ -366,9 +368,10 @@ SemanticValue reduce(ProductionId id, std::vector<SemanticValue> args) {
             node->name = expect_token(args[2], id).lexeme;
             return node;
         }
-        case 20: { // WriteStmt → write ( Expr ) ;
+        case 20: { // WriteStmt → write ( Expr ) ; 或 write Expr ;
             auto node = new_node(AstKind::Write);
-            node->value = expect_node(args[2], id);
+            // 解析前已逐符号核对签名。省去圆括号时 Expr 前移一位。
+            node->value = expect_node(args[args.size() == 3 ? 1 : 2], id);
             return node;
         }
 

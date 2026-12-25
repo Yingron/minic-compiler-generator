@@ -15,7 +15,7 @@ if(BUILD_TESTING)
     set_tests_properties(minic_tac PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 
     find_program(MINIC_DOT_EXECUTABLE dot)
-    foreach(suite success errors)
+    foreach(suite success errors rules)
         add_test(NAME minic_cli_${suite}
             COMMAND "${CMAKE_COMMAND}"
                 "-DCLI=$<TARGET_FILE:minic>"
@@ -23,6 +23,6 @@ if(BUILD_TESTING)
                 "-DDOT=${MINIC_DOT_EXECUTABLE}"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/${suite}.cmake")
     endforeach()
-    set_tests_properties(minic_tac minic_cli_success minic_cli_errors PROPERTIES
+    set_tests_properties(minic_tac minic_cli_success minic_cli_errors minic_cli_rules PROPERTIES
         LABELS integration TIMEOUT 30)
 endif()
